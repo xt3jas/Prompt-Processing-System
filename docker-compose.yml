@@ -1,0 +1,110 @@
+version: "3.8"
+
+services:
+  # =============================================================================
+  # PostgreSQL with pgvector Extension
+  # =============================================================================
+  # Unified data store for:
+  #   - Audit Log (durable, high-write volume)
+  #   - Semantic Cache (vector similarity search via pgvector)
+  # 
+  # Design Choice: Single ACID-compliant container vs Redis
+  #   - Minimizes operational complexity
+  #   - Ensures transactional consistency
+  # =============================================================================
+  postgres:
+    image: ankane/pgvector:v0.5.1
+    container_name: prompt_postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: prompt_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - ai_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d prompt_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # =============================================================================
+  # Temporal Server (Durable Execution Engine)
+  # =============================================================================
+  # Provides:
+  #   - Crash recovery with exact resumption
+  #   - Native rate limiting via Task Queue configuration
+  #   - Workflow history and replay capability
+  #
+  # Design Choice: Temporal over Celery
+  #   - Durable execution guarantees
+  #   - Built-in retry policies with exponential backoff
+  #   - No message broker overhead
+  # =============================================================================
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: prompt_temporal
+    environment:
+      - DB=postgresql
+      - DB_PORT=5432
+      - POSTGRES_USER=user
+      - POSTGRES_PWD=password
+      - POSTGRES_SEEDS=postgres
+    ports:
+      - "7233:7233"   # gRPC API
+      - "8233:8233"   # Web UI
+    networks:
+      - ai_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # =============================================================================
+  # API Service (Phase 4 - Placeholder)
+  # =============================================================================
+  # Uncomment when implementing Phase 4
+  # api:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.api
+  #   container_name: prompt_api
+  #   environment:
+  #     - DB_HOST=postgres
+  #     - TEMPORAL_HOST=temporal
+  #   ports:
+  #     - "8000:8000"
+  #   networks:
+  #     - ai_network
+  #   depends_on:
+  #     - postgres
+  #     - temporal
+
+  # =============================================================================
+  # Worker Service (Phase 3 - Placeholder)
+  # =============================================================================
+  # Uncomment when implementing Phase 3
+  # worker:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.worker
+  #   container_name: prompt_worker
+  #   environment:
+  #     - DB_HOST=postgres
+  #     - TEMPORAL_HOST=temporal
+  #   networks:
+  #     - ai_network
+  #   depends_on:
+  #     - postgres
+  #     - temporal
+
+networks:
+  ai_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
