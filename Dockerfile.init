@@ -1,0 +1,21 @@
+FROM python:3.10-slim
+
+WORKDIR /app
+
+# Install minimal dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy only what's needed for DB init
+COPY requirements.txt .
+RUN pip install --no-cache-dir sqlalchemy psycopg2-binary pgvector pydantic-settings
+
+# Copy initialization scripts and required source
+COPY scripts/init_db.py scripts/
+COPY src/core/ src/core/
+COPY src/models/ src/models/
+COPY src/__init__.py src/
+
+# Run the initialization script
+CMD ["python", "scripts/init_db.py"]

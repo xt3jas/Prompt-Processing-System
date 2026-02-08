@@ -1,1 +1,3 @@
-# Worker module - Temporal Workflows and Activities
+from src.worker.workflows import PromptWorkflow
+
+__all__ = ["PromptWorkflow"]

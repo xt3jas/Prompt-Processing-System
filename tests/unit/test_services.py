@@ -1,10 +1,9 @@
+#All unit tests
 """
-Unit Tests for Core Services.
-
-Tests:
-1. VectorService - Embedding dimension and type validation
-2. MockLLMService - Latency and failure rate verification
-3. SemanticCacheService - Query construction and similarity logic
+#include the following tests:
+1. Vectors - Embedding dimension and type validation
+2. Mock LLM - Latency and failure rate verification
+3. Semantic Caching test - Query construction and similarity logic
 """
 
 import sys
@@ -63,7 +62,7 @@ class TestVectorService(unittest.TestCase):
         self.assertNotEqual(emb1, emb2)
     
     def test_singleton_pattern(self) -> None:
-        """Verify VectorService uses singleton pattern for model reuse."""
+
         from src.services.vectors import VectorService
         
         service1 = VectorService()
@@ -74,18 +73,18 @@ class TestVectorService(unittest.TestCase):
 
 
 class TestMockLLMService(unittest.TestCase):
-    """Test cases for the MockLLMService simulation."""
+    #test cases for the mock llm to be used
     
     def setUp(self) -> None:
         """Create a fresh service instance for each test."""
         self.service = MockLLMService()
     
-    def test_generate_response_returns_processed_prompt(self) -> None:
-        """Verify successful responses contain the original prompt."""
+    def test_complete_returns_processed_prompt(self) -> None:
+        # Verify that successful responses contain the original prompt.
         # Use a service with 0% failure rate for deterministic test
         service = MockLLMService(failure_rate=0.0, min_latency=0.0, max_latency=0.01)
         
-        result = service.generate_response("hello world")
+        result = service.complete("hello world")
         
         self.assertEqual(result, "Processed: hello world")
     
@@ -108,7 +107,7 @@ class TestMockLLMService(unittest.TestCase):
         
         for _ in range(total_calls):
             try:
-                service.generate_response("test")
+                service.complete("test")
             except Exception as e:
                 if "LLM Provider Failure" in str(e):
                     failure_count += 1
@@ -132,7 +131,7 @@ class TestMockLLMService(unittest.TestCase):
         )
         
         with self.assertRaises(Exception) as context:
-            service.generate_response("test")
+            service.complete("test")
         
         self.assertEqual(str(context.exception), "LLM Provider Failure")
 
@@ -177,19 +176,11 @@ class TestSemanticCacheService(unittest.TestCase):
         self.assertEqual(result, "cached response")
     
     def test_query_uses_cosine_similarity_math(self) -> None:
-        """
-        Verify the query construction uses (1 - cosine_distance) logic.
         
-        This is a structural test to ensure the math is correct:
-        - pgvector <=> returns distance (0 to 2)
-        - We need similarity = 1 - distance
-        - Filter: similarity > threshold
-        """
+        # Verify the query construction uses (1 - cosine_distance) logic.
         from src.services.cache import SemanticCacheService
         from src.models.prompt_log import PromptLog
-        
-        # Verify the PromptLog model has the cosine_distance method
-        # This confirms pgvector integration is correct
+    
         self.assertTrue(
             hasattr(PromptLog.embedding, "cosine_distance"),
             "PromptLog.embedding must have cosine_distance method"
@@ -222,5 +213,5 @@ class TestSemanticCacheService(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    # Run with verbosity to see test names
+
     unittest.main(verbosity=2)

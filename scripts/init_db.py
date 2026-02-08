@@ -1,19 +1,5 @@
-#!/usr/bin/env python3
-"""
-Database Initialization Script.
+# script to initizalize the db and create the reqd ORM defined tables
 
-This script:
-1. Waits for PostgreSQL to be fully ready (retry loop)
-2. Creates the pgvector extension
-3. Creates all ORM-defined tables
-
-Usage:
-    python scripts/init_db.py
-    
-Note:
-    Designed to be run either locally or inside a Docker container.
-    Uses the DB_HOST environment variable for host resolution.
-"""
 
 import sys
 import time
@@ -21,29 +7,22 @@ import time
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-# Add project root to path for imports
+# project root to path for imports
 sys.path.insert(0, "/app")  # Docker path
 sys.path.insert(0, ".")      # Local path
 
 from src.core.config import settings
 from src.core.database import Base, engine
 
-# Also import models to register them with Base.metadata
-from src.models.prompt_log import PromptLog  # noqa: F401
+from src.models.prompt_log import PromptLog 
 
 
 def wait_for_postgres(max_retries: int = 30, retry_interval: int = 2) -> bool:
-    """
-    Wait for PostgreSQL to accept connections.
-    
-    Args:
-        max_retries: Maximum number of connection attempts
-        retry_interval: Seconds to wait between retries
-        
-    Returns:
-        True if connection successful, False otherwise
-    """
-    print(f"[INFO] Attempting to connect to PostgreSQL at {settings.DB_HOST}:{settings.DB_PORT}")
+    # waits for postgres to accept connections. 
+    # max_retries is the max number of connection attempts allowed
+    # retry interval is the wait between retries
+  
+    print(f"[INFO] Connecting to PostgreSQL at {settings.DB_HOST}:{settings.DB_PORT}")
     
     for attempt in range(1, max_retries + 1):
         try:
@@ -60,12 +39,7 @@ def wait_for_postgres(max_retries: int = 30, retry_interval: int = 2) -> bool:
 
 
 def create_vector_extension() -> bool:
-    """
-    Create the pgvector extension if not exists.
-    
-    Returns:
-        True if extension created/exists, False on error
-    """
+    # creaes the pgvector extension if its not available otherwise
     print("[INFO] Creating pgvector extension...")
     
     try:
@@ -80,19 +54,12 @@ def create_vector_extension() -> bool:
 
 
 def create_tables() -> bool:
-    """
-    Create all tables defined in ORM models.
-    
-    Returns:
-        True if tables created successfully, False on error
-    """
+    # function to create all orm defined tables
     print("[INFO] Creating database tables...")
     
     try:
         Base.metadata.create_all(bind=engine)
         print("[SUCCESS] All tables created successfully")
-        
-        # List created tables
         for table_name in Base.metadata.tables.keys():
             print(f"  - Table: {table_name}")
             
@@ -103,17 +70,11 @@ def create_tables() -> bool:
 
 
 def verify_schema() -> bool:
-    """
-    Verify the schema was created correctly.
-    
-    Returns:
-        True if verification passed, False otherwise
-    """
+    #to verify if the schema was create correctly
     print("[INFO] Verifying schema...")
     
     try:
         with engine.connect() as conn:
-            # Check prompt_logs table exists
             result = conn.execute(text("""
                 SELECT column_name, data_type 
                 FROM information_schema.columns 
@@ -136,16 +97,11 @@ def verify_schema() -> bool:
         return False
 
 
+# main function that initializes the db
+# returns 0 if successful and 1 if not
 def main() -> int:
-    """
-    Main initialization sequence.
-    
-    Returns:
-        Exit code (0 for success, 1 for failure)
-    """
-    print("=" * 60)
+
     print("  Prompt Processing System - Database Initialization")
-    print("=" * 60)
     print()
     
     # Step 1: Wait for Postgres
@@ -165,9 +121,8 @@ def main() -> int:
         return 1
     
     print()
-    print("=" * 60)
     print("  Database initialization completed successfully!")
-    print("=" * 60)
+  
     
     return 0
 

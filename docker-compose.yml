@@ -1,16 +1,6 @@
-version: "3.8"
-
 services:
   # =============================================================================
   # PostgreSQL with pgvector Extension
-  # =============================================================================
-  # Unified data store for:
-  #   - Audit Log (durable, high-write volume)
-  #   - Semantic Cache (vector similarity search via pgvector)
-  # 
-  # Design Choice: Single ACID-compliant container vs Redis
-  #   - Minimizes operational complexity
-  #   - Ensures transactional consistency
   # =============================================================================
   postgres:
     image: ankane/pgvector:v0.5.1
@@ -35,28 +25,18 @@ services:
   # =============================================================================
   # Temporal Server (Durable Execution Engine)
   # =============================================================================
-  # Provides:
-  #   - Crash recovery with exact resumption
-  #   - Native rate limiting via Task Queue configuration
-  #   - Workflow history and replay capability
-  #
-  # Design Choice: Temporal over Celery
-  #   - Durable execution guarantees
-  #   - Built-in retry policies with exponential backoff
-  #   - No message broker overhead
-  # =============================================================================
   temporal:
     image: temporalio/auto-setup:latest
     container_name: prompt_temporal
     environment:
-      - DB=postgresql
+      - DB=postgres12
       - DB_PORT=5432
       - POSTGRES_USER=user
       - POSTGRES_PWD=password
       - POSTGRES_SEEDS=postgres
     ports:
-      - "7233:7233"   # gRPC API
-      - "8233:8233"   # Web UI
+      - "7233:7233"
+      - "8233:8233"
     networks:
       - ai_network
     depends_on:
@@ -64,42 +44,117 @@ services:
         condition: service_healthy
 
   # =============================================================================
-  # API Service (Phase 4 - Placeholder)
+  # Database Initialization (One-time setup)
   # =============================================================================
-  # Uncomment when implementing Phase 4
-  # api:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.api
-  #   container_name: prompt_api
-  #   environment:
-  #     - DB_HOST=postgres
-  #     - TEMPORAL_HOST=temporal
-  #   ports:
-  #     - "8000:8000"
-  #   networks:
-  #     - ai_network
-  #   depends_on:
-  #     - postgres
-  #     - temporal
+  db-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.init
+    container_name: prompt_db_init
+    environment:
+      - DB_HOST=postgres
+      - DATABASE_URL=postgresql://user:password@postgres:5432/prompt_db
+    networks:
+      - ai_network
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # =============================================================================
-  # Worker Service (Phase 3 - Placeholder)
+  # Worker Service - HIGH Priority Queue
   # =============================================================================
-  # Uncomment when implementing Phase 3
-  # worker:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.worker
-  #   container_name: prompt_worker
-  #   environment:
-  #     - DB_HOST=postgres
-  #     - TEMPORAL_HOST=temporal
-  #   networks:
-  #     - ai_network
-  #   depends_on:
-  #     - postgres
-  #     - temporal
+  worker-high:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: prompt_worker_high
+    environment:
+      - TEMPORAL_HOST=temporal
+      - TEMPORAL_PORT=7233
+      - DB_HOST=postgres
+      - DATABASE_URL=postgresql://user:password@postgres:5432/prompt_db
+      - TASK_QUEUE=prompt-queue-high
+      - LLM_RATE_LIMIT_PER_SECOND=5.0
+    networks:
+      - ai_network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: on-failure
+
+  # =============================================================================
+  # Worker Service - NORMAL Priority Queue
+  # =============================================================================
+  worker-normal:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: prompt_worker_normal
+    environment:
+      - TEMPORAL_HOST=temporal
+      - TEMPORAL_PORT=7233
+      - DB_HOST=postgres
+      - DATABASE_URL=postgresql://user:password@postgres:5432/prompt_db
+      - TASK_QUEUE=prompt-queue-normal
+      - LLM_RATE_LIMIT_PER_SECOND=3.0
+    networks:
+      - ai_network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: on-failure
+
+  # =============================================================================
+  # Worker Service - LOW Priority Queue
+  # =============================================================================
+  worker-low:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: prompt_worker_low
+    environment:
+      - TEMPORAL_HOST=temporal
+      - TEMPORAL_PORT=7233
+      - DB_HOST=postgres
+      - DATABASE_URL=postgresql://user:password@postgres:5432/prompt_db
+      - TASK_QUEUE=prompt-queue-low
+      - LLM_RATE_LIMIT_PER_SECOND=1.0
+    networks:
+      - ai_network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: on-failure
+
+  # =============================================================================
+  # API Service (FastAPI REST Interface)
+  # =============================================================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: prompt_api
+    environment:
+      - TEMPORAL_HOST=temporal
+      - TEMPORAL_PORT=7233
+      - DB_HOST=postgres
+      - DATABASE_URL=postgresql://user:password@postgres:5432/prompt_db
+    ports:
+      - "8000:8000"
+    networks:
+      - ai_network
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
+    restart: on-failure
 
 networks:
   ai_network:
