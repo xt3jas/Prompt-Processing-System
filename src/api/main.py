@@ -70,11 +70,22 @@ class HealthResponse(BaseModel):
 
 
 class MetricsResponse(BaseModel):
+    #counts
     total_prompts: int
+    successful_prompts: int
+    failed_prompts: int
+    error_rate: float
+    #cache
     cache_hits: int
     cache_misses: int
     cache_hit_rate: float
+    #latency
     avg_processing_time_ms: float
+    #throughput
+    prompts_per_minute: float
+    #retries
+    total_retries: int
+    avg_retries_per_prompt: float
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -139,39 +150,74 @@ async def health_check():
 
 @app.get("/metrics", response_model=MetricsResponse)
 async def get_metrics():
-    from sqlalchemy import text, func
+    from sqlalchemy import text
     
     try:
         from src.core.database import engine
         with engine.connect() as conn:
+            #total prompts
             total_result = conn.execute(text("SELECT COUNT(*) FROM prompt_logs"))
             total_prompts = total_result.scalar() or 0
+            successful_prompts = total_prompts
+            failed_prompts = 0
 
+            #cache stats
             hits_result = conn.execute(text(
                 "SELECT COUNT(*) FROM prompt_logs WHERE is_cached = true"
             ))
             cache_hits = hits_result.scalar() or 0
             cache_misses = total_prompts - cache_hits
+            
+            #avg latency
             avg_result = conn.execute(text(
-                "SELECT AVG(execution_time_ms) FROM prompt_logs"
+                "SELECT AVG(execution_time_ms) FROM prompt_logs WHERE execution_time_ms IS NOT NULL"
             ))
             avg_time = avg_result.scalar() or 0
             
+            #throughput (prompts per minute based on last hour)
+            throughput_result = conn.execute(text("""
+                SELECT COUNT(*) FROM prompt_logs 
+                WHERE created_at > NOW() - INTERVAL '1 hour'
+            """))
+            prompts_last_hour = throughput_result.scalar() or 0
+            prompts_per_minute = prompts_last_hour / 60.0
+            
+            #retry stats
+            retry_result = conn.execute(text("""
+                SELECT COALESCE(SUM(retry_count), 0), COALESCE(AVG(retry_count), 0)
+                FROM prompt_logs
+            """))
+            retry_row = retry_result.fetchone()
+            total_retries = int(retry_row[0]) if retry_row else 0
+            avg_retries = float(retry_row[1]) if retry_row else 0
+            
             return MetricsResponse(
                 total_prompts=total_prompts,
+                successful_prompts=successful_prompts,
+                failed_prompts=failed_prompts,
+                error_rate=failed_prompts / total_prompts if total_prompts > 0 else 0,
                 cache_hits=cache_hits,
                 cache_misses=cache_misses,
                 cache_hit_rate=cache_hits / total_prompts if total_prompts > 0 else 0,
                 avg_processing_time_ms=round(avg_time, 2),
+                prompts_per_minute=round(prompts_per_minute, 2),
+                total_retries=total_retries,
+                avg_retries_per_prompt=round(avg_retries, 2),
             )
     except Exception as e:
         logger.error(f"Metrics query failed: {e}")
         return MetricsResponse(
             total_prompts=0,
+            successful_prompts=0,
+            failed_prompts=0,
+            error_rate=0,
             cache_hits=0,
             cache_misses=0,
             cache_hit_rate=0,
             avg_processing_time_ms=0,
+            prompts_per_minute=0,
+            total_retries=0,
+            avg_retries_per_prompt=0,
         )
 
 
@@ -207,6 +253,7 @@ async def process_prompt(request: ProcessRequest):
             cached=result.get("is_cached", False),
             response=result.get("result"),
             processing_time_ms=result.get("execution_time_ms", 0),
+            retry_count=result.get("retry_count", 0),
         )
         
     except Exception as e:
@@ -225,6 +272,7 @@ async def process_prompt(request: ProcessRequest):
                     cached=result.get("is_cached", False),
                     response=result.get("result"),
                     processing_time_ms=result.get("execution_time_ms", 0),
+                    retry_count=result.get("retry_count", 0),
                 )
             except Exception:
                 pass

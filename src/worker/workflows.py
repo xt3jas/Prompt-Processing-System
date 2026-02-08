@@ -1,5 +1,4 @@
-# temporal workflow - orchestrates the prompt processing pipeline
-# uses string names for activities to avoid importing heavy ml deps
+# temporal workflow: orchestrates the prompt processing pipeline
 
 from datetime import timedelta
 
@@ -20,7 +19,7 @@ class PromptWorkflow:
             maximum_interval=timedelta(seconds=10),
         )
 
-        # generate embedding
+        #generate embedding
         embedding = await workflow.execute_activity(
             "generate_embedding",
             text,
@@ -54,6 +53,10 @@ class PromptWorkflow:
         # save result
         end_time = workflow.now()
         duration_ms = (end_time - start_time).total_seconds() * 1000
+        
+        #get retry count from workflow info
+        info = workflow.info()
+        retry_count = info.attempt - 1  #attempt starts at 1
 
         log_data = {
             "prompt_text": text,
@@ -61,6 +64,7 @@ class PromptWorkflow:
             "embedding": embedding,
             "is_cached": is_cached,
             "execution_time_ms": duration_ms,
+            "retry_count": retry_count,
         }
 
         await workflow.execute_activity(
@@ -74,4 +78,5 @@ class PromptWorkflow:
             "result": response_text,
             "is_cached": is_cached,
             "execution_time_ms": duration_ms,
+            "retry_count": retry_count,
         }
